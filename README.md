@@ -65,6 +65,8 @@ Matched exception filters in `exception_filters.yml` control delivery:
 - Unmatched exceptions are sent when the corresponding service is active
 - Matched filters with both flags false skip both services
 
+Sentry also applies its own `excluded_exceptions` list, which sentry-rails fills with errors that mean a 4xx response, such as `ActiveRecord::RecordNotFound`. ExceptionHandling keeps that list for errors raised in a web request (a controller is known, or the error came through `log_error_rack`). Outside a request, such as in a background job, those errors are real failures, so ExceptionHandling bypasses the list and only `exception_filters.yml` applies. `Sentry::Error` always keeps Sentry's default handling, to avoid an error-reporting loop.
+
 ## Usage
 
 Mixin the `ExceptionHandling::Methods` module into your controllers, models or classes. The example below adds it to all the controllers in you rails application:

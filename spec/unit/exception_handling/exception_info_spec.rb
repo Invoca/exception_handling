@@ -45,6 +45,25 @@ module ExceptionHandling
         end
       end
 
+      context "web_request?" do
+        it "be true when a controller is given" do
+          expect(ExceptionInfo.new(@exception, "", @timestamp, controller: @controller).web_request?).to eq(true)
+        end
+
+        it "be true when the context holds a controller" do
+          exception_context = { "action_controller.instance" => @controller }
+          expect(ExceptionInfo.new(@exception, exception_context, @timestamp).web_request?).to eq(true)
+        end
+
+        it "be true for Rack middleware errors without a controller" do
+          expect(ExceptionInfo.new(@exception, {}, @timestamp, rack_request: true).web_request?).to eq(true)
+        end
+
+        it "be false without a controller or Rack request" do
+          expect(ExceptionInfo.new(@exception, "string context", @timestamp).web_request?).to eq(false)
+        end
+      end
+
       context "honeybadger_tags" do
         it "retrieved from log_context" do
           exception_info = ExceptionInfo.new(@exception, "string context", @timestamp, log_context: { honeybadger_tags: ['Data-Services'] })

@@ -133,7 +133,7 @@ module ExceptionHandling # never included
     #
     def log_error_rack(exception, env, _rack_filter)
       timestamp = set_log_error_timestamp
-      exception_info = ExceptionInfo.new(exception, env, timestamp)
+      exception_info = ExceptionInfo.new(exception, env, timestamp, rack_request: true)
 
       if stub_handler
         stub_handler.handle_stub_log_error(exception_info.data)
@@ -271,7 +271,7 @@ module ExceptionHandling # never included
       exception             = exception_info.exception
       exception_description = exception_info.exception_description
 
-      response = Sentry.capture_exception(exception) do |scope|
+      response = Sentry.capture_exception(exception, hint: sentry_hint(exception_info)) do |scope|
         tags = tags_hash_for_sentry(exception_info)
         scope.set_tags(tags) if tags.any?
         scope.set_context("exception_handling", exception_info.honeybadger_context_data)
@@ -283,6 +283,19 @@ module ExceptionHandling # never included
       warn("ExceptionHandling.send_exception_to_sentry rescued exception while logging #{exception_info.exception_context}:\n#{exception.class}: #{exception.message}:\n#{ex.class}: #{ex.message}\n#{ex.backtrace.join("\n")}")
       write_exception_to_log(ex, "ExceptionHandling.send_exception_to_sentry rescued exception while logging #{exception_info.exception_context}:\n#{exception.class}: #{exception.message}", exception_info.timestamp)
       :failure
+    end
+
+    #
+    # sentry-rails ignores errors like ActiveRecord::RecordNotFound because inside a request they mean a 404.
+    # Outside a request they are real failures, so bypass that list there; exception_filters.yml still applies.
+    # Sentry::Error keeps the default handling, which Sentry uses to avoid an error-reporting loop.
+    #
+    def sentry_hint(exception_info)
+      if exception_info.web_request? || exception_info.exception.is_a?(Sentry::Error)
+        {}
+      else
+        { ignore_exclusions: true }
+      end
     end
 
     #

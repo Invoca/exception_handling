@@ -51,11 +51,12 @@ module ExceptionHandling
 
     attr_reader :exception, :controller, :exception_context, :timestamp, :honeybadger_tags
 
-    def initialize(exception, exception_context, timestamp, controller: nil, data_callback: nil, log_context: nil)
+    def initialize(exception, exception_context, timestamp, controller: nil, data_callback: nil, log_context: nil, rack_request: false)
       @exception = exception
       @exception_context = exception_context
       @timestamp = timestamp
       @controller = controller || controller_from_context(exception_context)
+      @rack_request = rack_request
       @data_callback = data_callback
       # merge into the surrounding context just like ContextualLogger does when logging
       @merged_log_context = ExceptionHandling.logger.current_context_for_thread.deep_merge(log_context || {})
@@ -84,6 +85,10 @@ module ExceptionHandling
           exception_description.send_to_sentry ||
           exception_description.send_to_honeybadger
       )
+    end
+
+    def web_request?
+      @rack_request || !@controller.nil?
     end
 
     def honeybadger_context_data

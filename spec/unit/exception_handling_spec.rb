@@ -730,7 +730,7 @@ describe ExceptionHandling do
           it "not send to Sentry even when the Sentry constant is defined" do
             stub_const("Sentry", Module.new do
               def self.initialized?; true; end
-              def self.capture_exception(_exception); end
+              def self.capture_exception(_exception, **_options); end
             end)
             expect(Sentry).to_not receive(:capture_exception)
             ExceptionHandling.log_error(exception_1)
@@ -740,8 +740,9 @@ describe ExceptionHandling do
         context "with Sentry enabled" do
           let(:sentry_module) do
             Module.new do
+              const_set(:Error, Class.new(StandardError))
               def self.initialized?; true; end
-              def self.capture_exception(_exception); end
+              def self.capture_exception(_exception, **_options); end
             end
           end
 
@@ -777,7 +778,7 @@ describe ExceptionHandling do
           end
 
           it "call Sentry.capture_exception with the exception" do
-            expect(Sentry).to receive(:capture_exception).with(exception_1)
+            expect(Sentry).to receive(:capture_exception).with(exception_1, any_args)
             ExceptionHandling.log_error(exception_1)
           end
 
@@ -788,7 +789,7 @@ describe ExceptionHandling do
             expect(scope).to receive(:set_fingerprint).with(["Test Exception"])
             expect(scope).to receive(:set_context).with("controller", { name: "some_controller" })
 
-            expect(Sentry).to receive(:capture_exception).with(instance_of(StandardError)).and_yield(scope).and_return(Object.new)
+            expect(Sentry).to receive(:capture_exception).with(instance_of(StandardError), any_args).and_yield(scope).and_return(Object.new)
 
             env = { server: "fe98" }
             parameters = { advertiser_id: 435, controller: "some_controller" }
@@ -806,7 +807,7 @@ describe ExceptionHandling do
 
           it "also notify Honeybadger when both are available" do
             expect(Honeybadger).to receive(:notify).with(any_args).and_return("hb-id")
-            expect(Sentry).to receive(:capture_exception).with(exception_1).and_return(Object.new)
+            expect(Sentry).to receive(:capture_exception).with(exception_1, any_args).and_return(Object.new)
             ExceptionHandling.log_error(exception_1)
           end
 
@@ -837,7 +838,7 @@ describe ExceptionHandling do
             allow(File).to receive(:mtime) { incrementing_mtime }
             expect(YAML).to receive(:load_file).with(any_args) { ActiveSupport::HashWithIndifferentAccess.new(filter_list) }.at_least(1)
 
-            expect(Sentry).to receive(:capture_exception).with(instance_of(StandardError))
+            expect(Sentry).to receive(:capture_exception).with(instance_of(StandardError), any_args)
             ExceptionHandling.log_error(StandardError.new("honeybadger only filter"))
           end
 
@@ -852,8 +853,43 @@ describe ExceptionHandling do
             allow(File).to receive(:mtime) { incrementing_mtime }
             expect(YAML).to receive(:load_file).with(any_args) { ActiveSupport::HashWithIndifferentAccess.new(filter_list) }.at_least(1)
 
-            expect(Sentry).to receive(:capture_exception).with(instance_of(StandardError))
+            expect(Sentry).to receive(:capture_exception).with(instance_of(StandardError), any_args)
             ExceptionHandling.log_error(StandardError.new("sentry only filter"))
+          end
+
+          context "Sentry's default ignore list" do
+            let(:record_not_found) { ActiveRecord::RecordNotFound.new("Couldn't find SignalField") }
+
+            before { stub_const("ActiveRecord::RecordNotFound", Class.new(StandardError)) }
+            after { ExceptionHandling.current_controller = nil }
+
+            it "bypass it for errors raised outside a web request" do
+              expect(Sentry).to receive(:capture_exception).with(record_not_found, hint: { ignore_exclusions: true })
+              ExceptionHandling.log_error(record_not_found)
+            end
+
+            it "apply it to errors raised in a controller" do
+              controller = create_dummy_controller({}, { controller: "networks" }, {}, "host/path")
+              expect(Sentry).to receive(:capture_exception).with(record_not_found, hint: {})
+              ExceptionHandling.log_error(record_not_found, "", controller)
+            end
+
+            it "apply it to errors raised while current_controller is set" do
+              ExceptionHandling.current_controller = create_dummy_controller({}, { controller: "networks" }, {}, "host/path")
+              expect(Sentry).to receive(:capture_exception).with(record_not_found, hint: {})
+              ExceptionHandling.log_error(record_not_found)
+            end
+
+            it "apply it to errors caught by Rack middleware" do
+              expect(Sentry).to receive(:capture_exception).with(record_not_found, hint: {})
+              ExceptionHandling.log_error_rack(record_not_found, {}, nil)
+            end
+
+            it "apply it to Sentry::Error raised outside a web request, to avoid an error-reporting loop" do
+              sentry_error = Sentry::Error.new("transport failed")
+              expect(Sentry).to receive(:capture_exception).with(sentry_error, hint: {})
+              ExceptionHandling.log_error(sentry_error)
+            end
           end
 
           it "still complete log_error and notify Honeybadger if Sentry.capture_exception raises" do

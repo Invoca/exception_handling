@@ -4,6 +4,10 @@ Inspired by [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 **Note:** this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.1] - 2026-11-30
+### Fixed
+- Errors raised outside a web request (for example `ActiveRecord::RecordNotFound` in a background job) now reach Sentry. ExceptionHandling passes `ignore_exclusions` to `Sentry.capture_exception` for them, so only `exception_filters.yml` filters them, as with Honeybadger. Errors raised in a web request and `Sentry::Error` keep Sentry's default ignore list.
+
 ## [3.2.0] - 2026-08-06
 ### Added
 - Optional Sentry notifications from `send_external_notifications` via explicit `ExceptionHandling.enable_sentry` (requires `Sentry` to be defined and initialized)
